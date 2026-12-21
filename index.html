@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Family Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root { --bg:#111418; --card:#1b2027; --text:#f2f4f7; --muted:#8b95a3; --accent:#4f9dff; --ok:#43c075; }
+  * { box-sizing:border-box; margin:0; padding:0; -webkit-user-select:none; user-select:none; }
+  html, body { height:100%; background:var(--bg); color:var(--text);
+    font-family: Roboto, "Segoe UI", system-ui, sans-serif; overflow:hidden; }
+  .wrap { display:grid; grid-template-columns: 340px 1fr; gap:16px; height:100%; padding:16px; }
+  .side { display:flex; flex-direction:column; gap:16px; min-height:0; }
+  .card { background:var(--card); border-radius:20px; padding:20px; }
+  #clock { font-size:76px; font-weight:300; line-height:1; letter-spacing:-2px; }
+  #date { margin-top:8px; font-size:22px; color:var(--muted); }
+  .weather { display:flex; align-items:center; gap:14px; }
+  #wIcon { font-size:54px; }
+  #wTemp { font-size:44px; font-weight:300; }
+  #wDesc { color:var(--muted); font-size:16px; }
+  #wRange { margin-top:2px; font-size:16px; color:var(--muted); }
+  .forecast { display:flex; justify-content:space-between; margin-top:14px; font-size:14px; color:var(--muted); text-align:center; }
+  .forecast div span { display:block; font-size:22px; margin:2px 0; }
+  .chores { flex:1; min-height:0; display:flex; flex-direction:column; }
+  .chores h2 { font-size:18px; font-weight:500; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; }
+  .chores h2 small { color:var(--muted); font-weight:400; font-size:14px; }
+  #list { overflow-y:auto; flex:1; }
+  .person { font-size:13px; text-transform:uppercase; letter-spacing:1px; margin:10px 0 4px; }
+  .chore { display:flex; align-items:center; gap:12px; padding:10px 6px; font-size:19px; border-radius:12px; }
+  .chore:active { background:#252c36; }
+  .box { width:28px; height:28px; border-radius:8px; border:2px solid var(--muted); flex:none;
+    display:flex; align-items:center; justify-content:center; font-size:18px; color:#fff; }
+  .chore.done .box { background:var(--ok); border-color:var(--ok); }
+  .chore.done .label { color:var(--muted); text-decoration:line-through; }
+  .cal { border-radius:20px; overflow:hidden; background:#fff; min-height:0; }
+  .cal iframe { width:100%; height:100%; border:0; display:block; }
+  .cal.dark { background:#111; }
+  .cal.dark iframe { filter: invert(0.92) hue-rotate(180deg); }
+  .setup { padding:40px; color:#222; font-size:20px; line-height:1.5; }
+  .setup code { background:#eee; padding:2px 6px; border-radius:6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="side">
+    <div class="card">
+      <div id="clock">--:--</div>
+      <div id="date"></div>
+    </div>
+    <div class="card">
+      <div class="weather">
+        <div id="wIcon">…</div>
+        <div>
+          <div id="wTemp">--°</div>
+          <div id="wDesc">Loading weather</div>
+        </div>
+      </div>
+      <div id="wRange"></div>
+      <div class="forecast" id="forecast"></div>
+    </div>
+    <div class="card chores">
+      <h2>Chores <small id="resetNote">resets daily</small></h2>
+      <div id="list"></div>
+    </div>
+  </div>
+  <div class="cal" id="calBox"></div>
+</div>
+
+<script>
+/* ============ EDIT THESE ============ */
+const CONFIG = {
+  // Google Calendar > Family > Settings and sharing > Integrate calendar > Calendar ID
+  calendarId: "00d74ee89c3e84b505b4cb0d0d9b26a153dc8d0737e4bd18fee1150200895c70@group.calendar.google.com",
+  timezone: "Australia/Sydney",
+  // Weather location (default: Sydney CBD). Find yours at latlong.net
+  latitude: -33.87,
+  longitude: 151.21,
+  placeLabel: "Sydney",
+  darkCalendar: true,        // true = dark-styled calendar, false = normal white
+  calendarMode: "WEEK",      // WEEK, AGENDA or MONTH
+  weekStart: 1,              // 1 = Monday, 0 = Sunday, 7 = Saturday
+  chores: {                  // names, colours and daily chores
+    "Kids":  { color:"#ffb84f", items:["Make bed","Feed pets","Pack school bag"] },
+    "Adults":{ color:"#4f9dff", items:["Put bins out","Dishwasher","Meal plan"] }
+  }
+};
+/* ==================================== */
+
+/* ---- Clock ---- */
+function tick(){
+  const d = new Date();
+  document.getElementById("clock").textContent =
+    d.toLocaleTimeString("en-AU",{hour:"numeric",minute:"2-digit",hour12:true,timeZone:CONFIG.timezone}).replace(" ","").toLowerCase();
+  document.getElementById("date").textContent =
+    d.toLocaleDateString("en-AU",{weekday:"long",day:"numeric",month:"long",timeZone:CONFIG.timezone});
+}
+tick(); setInterval(tick, 10000);
+
+/* ---- Weather (Open-Meteo, no API key) ---- */
+const WX = {0:["☀️","Clear"],1:["🌤️","Mostly clear"],2:["⛅","Partly cloudy"],3:["☁️","Overcast"],
+  45:["🌫️","Fog"],48:["🌫️","Fog"],51:["🌦️","Light drizzle"],53:["🌦️","Drizzle"],55:["🌧️","Heavy drizzle"],
+  61:["🌧️","Light rain"],63:["🌧️","Rain"],65:["🌧️","Heavy rain"],80:["🌦️","Showers"],81:["🌧️","Showers"],82:["⛈️","Heavy showers"],
+  95:["⛈️","Thunderstorm"],96:["⛈️","Thunderstorm"],99:["⛈️","Thunderstorm"]};
+const wx = c => WX[c] || ["🌡️","—"];
+async function loadWeather(){
+  try{
+    const u = `https://api.open-meteo.com/v1/forecast?latitude=${CONFIG.latitude}&longitude=${CONFIG.longitude}`+
+      `&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max`+
+      `&timezone=${encodeURIComponent(CONFIG.timezone)}&forecast_days=5`;
+    const r = await fetch(u); const j = await r.json();
+    const [ic,desc] = wx(j.current.weather_code);
+    document.getElementById("wIcon").textContent = ic;
+    document.getElementById("wTemp").textContent = Math.round(j.current.temperature_2m)+"°";
+    document.getElementById("wDesc").textContent = desc+" · "+CONFIG.placeLabel;
+    document.getElementById("wRange").textContent =
+      `H ${Math.round(j.daily.temperature_2m_max[0])}°  L ${Math.round(j.daily.temperature_2m_min[0])}°  ·  Rain ${j.daily.precipitation_probability_max[0]}%`;
+    document.getElementById("forecast").innerHTML = j.daily.time.slice(1,5).map((t,i)=>{
+      const day = new Date(t+"T12:00").toLocaleDateString("en-AU",{weekday:"short"});
+      return `<div>${day}<span>${wx(j.daily.weather_code[i+1])[0]}</span>${Math.round(j.daily.temperature_2m_max[i+1])}°</div>`;
+    }).join("");
+  }catch(e){
+    document.getElementById("wDesc").textContent = "Weather unavailable";
+  }
+}
+loadWeather(); setInterval(loadWeather, 30*60*1000);
+
+/* ---- Chores (saved on this tablet, reset each day) ---- */
+const KEY = "familyChores";
+function today(){ return new Date().toLocaleDateString("en-CA",{timeZone:CONFIG.timezone}); }
+function loadState(){
+  try{ const s = JSON.parse(localStorage.getItem(KEY)||"{}"); if(s.day===today()) return s; }catch(e){}
+  return {day:today(), done:{}};
+}
+function saveState(){ try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){} }
+let state = loadState();
+function renderChores(){
+  if(state.day!==today()) state = {day:today(), done:{}};
+  const list = document.getElementById("list"); list.innerHTML = "";
+  Object.entries(CONFIG.chores).forEach(([who,cfg])=>{
+    const h = document.createElement("div"); h.className="person"; h.style.color=cfg.color; h.textContent=who; list.appendChild(h);
+    cfg.items.forEach(item=>{
+      const id = who+"|"+item, done = !!state.done[id];
+      const el = document.createElement("div"); el.className = "chore"+(done?" done":"");
+      el.innerHTML = `<div class="box">${done?"✓":""}</div><div class="label"></div>`;
+      el.querySelector(".label").textContent = item;
+      el.onclick = ()=>{ state.done[id] = !state.done[id]; saveState(); renderChores(); };
+      list.appendChild(el);
+    });
+  });
+}
+renderChores(); setInterval(renderChores, 60*1000);
+
+/* ---- Calendar (Google Calendar embed) ---- */
+(function(){
+  const box = document.getElementById("calBox");
+  if(CONFIG.calendarId.startsWith("PASTE")){
+    box.innerHTML = `<div class="setup"><b>One step left:</b> open this file in a text editor and replace
+      <code>00d74ee89c3e84b505b4cb0d0d9b26a153dc8d0737e4bd18fee1150200895c70@group.calendar.google.com</code> with your Family calendar ID.</div>`;
+    return;
+  }
+  if(CONFIG.darkCalendar) box.classList.add("dark");
+  const p = new URLSearchParams({
+    src: CONFIG.calendarId, mode: CONFIG.calendarMode, ctz: CONFIG.timezone, wkst: CONFIG.weekStart,
+    showTitle:0, showNav:0, showDate:0, showPrint:0, showTabs:0, showCalendars:0, showTz:0, hl:"en_GB"
+  });
+  const f = document.createElement("iframe");
+  f.src = "https://calendar.google.com/calendar/embed?"+p.toString();
+  box.appendChild(f);
+  setInterval(()=>{ f.src = f.src; }, 30*60*1000);   // refresh every 30 min
+})();
+</script>
+</body>
+</html>
